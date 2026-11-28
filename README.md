@@ -1,1 +1,11 @@
-# bohrium-reading03-translation-skill
+# 可核验的双语文献翻译
+
+北化玻尔赛「阅读03｜文献翻译」Skill 候选版。按原文位置对齐双语段落，核查漏段、重复单元、关键数值与标签。核查器只提示差异，不修改译稿或输出结构。
+
+## 使用
+
+1. 将本仓库的 Skill 文件按原有相对路径放入 Agent 加载的 Skill 目录，从 [SKILL.md](SKILL.md) 开始。
+2. 按任务提供的材料和输出要求完成译稿；根据 [COVERAGE.md](COVERAGE.md) 生成临时清单并运行 `scripts/check_coverage.py`。检查器只依赖 Python 3 标准库。
+3. 图中字形已经单独核实且输出格式兼容时，按 [LABEL-LOCK.md](LABEL-LOCK.md) 锁定标签。检查器不会判断译文语义或证明图中关系；发现差异时应回到原文核实。
+
+本仓库不含正式评测数据、预制答案或运行日志。
