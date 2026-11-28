@@ -8,8 +8,11 @@ import sys
 
 NUMBER = r"[+\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?"
 CITE = re.compile(r"\[\s*\d+(?:\s*[,;–-]\s*\d+)*\s*\]")
-UNIT = r"(?:mmol/L|mol/L|mg/mL|mg/L|m/s|km|cm|mm|µm|nm|kg|mg|µg|ng|mL|µL|mV|kV|mA|µA|kPa|MPa|Pa|GHz|MHz|kHz|Hz|ms|µs|°C|°F|mM|nM|µM|V|A|W|K|L|m|s|g|%)(?![a-zA-Zµ/²³])"
-QUANTITY = re.compile("(" + NUMBER + r")\s*(" + UNIT + ")")
+UNIT_ATOM = r"(?:mmol|µmol|nmol|mol|km|cm|mm|µm|nm|kg|mg|µg|ng|mL|µL|mV|kV|mA|µA|kPa|MPa|Pa|GHz|MHz|kHz|Hz|min|ms|µs|°C|°F|mM|nM|µM|rpm|V|A|W|K|L|m|s|h|g|J)"
+POWER = r"(?:\^[+\-]?\d+|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)?"
+UNIT = rf"(?:%|{UNIT_ATOM}{POWER}(?:\s*[/·⋅]\s*{UNIT_ATOM}{POWER})*)(?![a-zA-Z0-9µ/^²³⁰¹⁴⁵⁶⁷⁸⁹⁺⁻]|\s*[/·⋅])"
+QUANTITY = re.compile(r"(?<![A-Za-z0-9_.])(" + NUMBER + r")\s*(" + UNIT + ")")
+SUPER = str.maketrans("⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "+-0123456789")
 MARKS = str.maketrans({"−":"-","μ":"µ","［":"[","］":"]","％":"%","；":";","，":","})
 def normalized(text):
     return text.translate(MARKS)
@@ -17,7 +20,17 @@ def inventory_tokens(text):
     s = normalized(text)
     refs = Counter(re.sub(r"\s+","",x).replace("–","-") for x in CITE.findall(s))
     s = CITE.sub(" ",s)
-    return {"citations":refs, "numbers":Counter(re.findall(NUMBER,s)), "quantities":Counter(n+" "+u for n,u in QUANTITY.findall(s))}
+    quantities = Counter()
+    numbers = Counter()
+    def take_quantity(match):
+        n, u = match.groups()
+        u = re.sub(r"[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda x: "^" + x[0].translate(SUPER), u)
+        u = re.sub(r"\s+", "", u).replace("⋅", "·")
+        quantities[n+" "+u] += 1
+        numbers[n] += 1
+        return " "
+    numbers.update(re.findall(NUMBER, QUANTITY.sub(take_quantity,s)))
+    return {"citations":refs, "numbers":numbers, "quantities":quantities}
 def pointer_parts(path):
     if not isinstance(path,str) or (path and not path.startswith("/")) or re.search(r"~(?![01])",path):
         raise ValueError("Invalid JSON pointer: "+str(path))
@@ -121,6 +134,18 @@ def verify(manifest, mapping, result):
                     token=re.escape(part["at"])
                     if not re.search(r"(?<![A-Za-z0-9_])"+token+r"(?![A-Za-z0-9_])",value):
                         flag("locator",uid,expected=part["at"],path=row["locator"])
+            if "source_sibling" in manifest:
+                key = manifest["source_sibling"].replace("~","~0").replace("/","~1")
+                if row.get("span") is not None or not path or not key:
+                    raise ValueError("source_sibling requires one whole translation field per source unit")
+                original_path = path.rsplit("/",1)[0]+"/"+key
+                if original_path in targets:
+                    raise ValueError("Source field cannot also be a target: "+original_path)
+                original = get(result,original_path)
+                if not isinstance(original,str):
+                    raise ValueError("Source sibling must be a text field: "+original_path)
+                if " ".join(original.split()) != " ".join(source.split()):
+                    flag("source_text",uid,path=original_path)
             expected,observed=inventory_tokens(source),inventory_tokens(frag)
             for kind,want in expected.items():
                 got=observed[kind]
